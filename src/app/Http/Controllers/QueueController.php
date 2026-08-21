@@ -4,7 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Enums\QueueStatus;
 use App\Models\ServiceQueue;
-use App\Services\IdempotencyService;
+use App\Services\QueueActionService;
 use App\Services\QueueService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -13,7 +13,7 @@ class QueueController extends Controller
 {
     public function __construct(
         private readonly QueueService $queues,
-        private readonly IdempotencyService $idempotency,
+        private readonly QueueActionService $actions,
     ) {}
 
     public function index(): JsonResponse
@@ -29,13 +29,7 @@ class QueueController extends Controller
     public function store(Request $request): JsonResponse
     {
         $data = $request->validate(['name' => ['required', 'string', 'max:255']]);
-        $result = $this->idempotency->execute(
-            $request->user(),
-            'queue.create',
-            $request->header('Idempotency-Key'),
-            $data,
-            fn (): array => $this->queues->createQueue($request->user(), $data['name']),
-        );
+        $result = $this->actions->create($request->user(), $request->header('Idempotency-Key'), $data['name']);
 
         return response()->json(['data' => $result], 201);
     }
@@ -52,12 +46,11 @@ class QueueController extends Controller
 
     private function changeStatus(Request $request, ServiceQueue $queue, QueueStatus $status): JsonResponse
     {
-        $result = $this->idempotency->execute(
+        $result = $this->actions->changeStatus(
             $request->user(),
-            'queue.status.'.$status->value,
             $request->header('Idempotency-Key'),
-            ['queueId' => $queue->id, 'status' => $status->value],
-            fn (): array => $this->queues->changeQueueStatus($request->user(), $queue, $status),
+            $queue,
+            $status,
         );
 
         return response()->json(['data' => $result]);

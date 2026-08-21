@@ -2,35 +2,21 @@
 
 namespace App\Http\Controllers;
 
+use App\Services\HealthCheckService;
 use Illuminate\Http\JsonResponse;
-use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Redis;
-use Throwable;
 
 class HealthController extends Controller
 {
+    public function __construct(private readonly HealthCheckService $health) {}
+
     public function __invoke(): JsonResponse
     {
-        $checks = ['database' => false, 'redis' => false];
-
-        try {
-            DB::select('select 1');
-            $checks['database'] = true;
-        } catch (Throwable) {
-        }
-
-        try {
-            Redis::connection()->ping();
-            $checks['redis'] = true;
-        } catch (Throwable) {
-        }
-
-        $healthy = ! in_array(false, $checks, true);
+        $result = $this->health->check();
 
         return response()->json([
-            'status' => $healthy ? 'ok' : 'degraded',
-            'checks' => $checks,
+            'status' => $result['healthy'] ? 'ok' : 'degraded',
+            'checks' => $result['checks'],
             'timestamp' => now()->toISOString(),
-        ], $healthy ? 200 : 503);
+        ], $result['healthy'] ? 200 : 503);
     }
 }

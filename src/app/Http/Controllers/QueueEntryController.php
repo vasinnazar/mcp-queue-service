@@ -4,7 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\QueueEntry;
 use App\Models\ServiceQueue;
-use App\Services\IdempotencyService;
+use App\Services\QueueActionService;
 use App\Services\QueueService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -13,17 +13,12 @@ class QueueEntryController extends Controller
 {
     public function __construct(
         private readonly QueueService $queues,
-        private readonly IdempotencyService $idempotency,
+        private readonly QueueActionService $actions,
     ) {}
 
     public function join(Request $request, ServiceQueue $queue): JsonResponse
     {
-        $result = $this->mutate(
-            $request,
-            'queue.join',
-            ['queueId' => $queue->id],
-            fn (): array => $this->queues->joinQueue($request->user(), $queue),
-        );
+        $result = $this->actions->join($request->user(), $request->header('Idempotency-Key'), $queue);
 
         return response()->json(['data' => $result], 201);
     }
@@ -35,65 +30,29 @@ class QueueEntryController extends Controller
 
     public function cancel(Request $request, QueueEntry $entry): JsonResponse
     {
-        $result = $this->mutate(
-            $request,
-            'queue-entry.cancel',
-            ['queueEntryId' => $entry->id],
-            fn (): array => $this->queues->cancelEntry($request->user(), $entry),
-        );
+        $result = $this->actions->cancel($request->user(), $request->header('Idempotency-Key'), $entry);
 
         return response()->json(['data' => $result]);
     }
 
     public function callNext(Request $request, ServiceQueue $queue): JsonResponse
     {
-        $result = $this->mutate(
-            $request,
-            'queue.call-next',
-            ['queueId' => $queue->id],
-            fn (): array => $this->queues->callNext($request->user(), $queue),
-        );
+        $result = $this->actions->callNext($request->user(), $request->header('Idempotency-Key'), $queue);
 
         return response()->json(['data' => $result]);
     }
 
     public function startService(Request $request, QueueEntry $entry): JsonResponse
     {
-        $result = $this->mutate(
-            $request,
-            'queue-entry.start-service',
-            ['queueEntryId' => $entry->id],
-            fn (): array => $this->queues->startService($request->user(), $entry),
-        );
+        $result = $this->actions->startService($request->user(), $request->header('Idempotency-Key'), $entry);
 
         return response()->json(['data' => $result]);
     }
 
     public function completeService(Request $request, QueueEntry $entry): JsonResponse
     {
-        $result = $this->mutate(
-            $request,
-            'queue-entry.complete-service',
-            ['queueEntryId' => $entry->id],
-            fn (): array => $this->queues->completeService($request->user(), $entry),
-        );
+        $result = $this->actions->completeService($request->user(), $request->header('Idempotency-Key'), $entry);
 
         return response()->json(['data' => $result]);
-    }
-
-    /**
-     * @param  array<string, mixed>  $parameters
-     * @param  \Closure(): array<string, mixed>  $callback
-     * @return array<string, mixed>
-     */
-    private function mutate(Request $request, string $operation, array $parameters, \Closure $callback): array
-    {
-        return $this->idempotency->execute(
-            $request->user(),
-            $operation,
-            $request->header('Idempotency-Key'),
-            $parameters,
-            $callback,
-        );
     }
 }
